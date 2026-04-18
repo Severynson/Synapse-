@@ -6,31 +6,43 @@
 
 ## The Idea
 
-Modern flagship smartphones ship with dedicated Neural Processing Units (NPUs) and Neural Engines — powerful enough to run compressed deep learning models at acceptable speeds. Yet no mainstream messenger exploits this hardware for what it's best suited for: **compressing and decompressing media on the device itself**, before anything ever leaves your phone.
+Modern flagship smartphones ship with dedicated Neural Processing Units (NPUs) and Neural Engines — powerful enough to run compressed deep learning models at real-time speeds. Yet no mainstream messenger exploits this hardware for what it's uniquely suited for: **compressing media on the sender's device and decompressing it on the recipient's device**, reducing the payload that ever touches the network.
 
 Synapse is built on a simple premise: **the best time to send a file is after a neural network has learned to represent it in fewer bits — without losing what matters.**
 
-This is not an LLM wrapper. There is no cloud AI reading your messages. The intelligence lives on your device, runs locally, and serves one purpose — making your media smaller without making it worse.
+The ML compression is a **bandwidth efficiency feature** — the same reason JPEG exists, but neural and significantly more powerful. Security is handled by the Matrix protocol's end-to-end encryption.
 
 ---
 
 ## Why Now
 
 - Samsung Galaxy S24 Ultra, iPhone 15 Pro, and their successors ship with NPUs capable of running quantized neural networks at real-time speeds
-- Google's turbo quantization research demonstrates that large, high-quality encoder/decoder architectures can be aggressively compressed for edge deployment while preserving output fidelity
-- The messenger market has no privacy-first, ML-native competitor in this space yet
+- Quantization-aware training enables large, high-quality encoder/decoder architectures to run efficiently on edge NPUs while preserving output fidelity
+- No messenger currently exploits on-device NPU hardware for media compression
 - Edge AI hardware capability is on an exponential curve — Synapse is built to grow with it
 
-**The strategy:** launch as a niche messenger for technically sophisticated users now, while edge inference is fast enough to be acceptable. By the time NPU performance makes neural compression indistinguishable from instant, Synapse already has the protocol, the userbase, and the trust.
+**The strategy:** launch as a niche messenger for technically sophisticated users now, while edge inference is fast enough to be acceptable. By the time NPU performance makes neural compression feel instant on all devices, Synapse already has the protocol, the userbase, and the trust.
+
+---
+
+## Two Independent Pillars
+
+| Pillar | Technology | Purpose |
+|--------|-----------|---------|
+| **Speed** | On-device ML encoder/decoder (NPU) | Compress media before sending, decompress after receiving — smaller payloads, faster transfers |
+| **Security** | Matrix protocol, Olm/Megolm E2EE | End-to-end encryption — server never sees plaintext content |
+
+These do not interact. The ML pipeline operates on raw media before encryption. E2EE wraps the compressed payload. They are fully independent layers.
 
 ---
 
 ## Core Features
 
-- **On-device ML media compression** — images and audio messages are encoded by a neural network before sending, decoded on the recipient's device. No cloud inference. No data leaving your device uncompressed.
-- **End-to-end encryption** — built on the Matrix protocol, leveraging the Olm/Megolm cryptographic ratchet (Double Ratchet algorithm). Your server never sees plaintext.
-- **Zero knowledge server** — the server routes encrypted payloads. It has no access to message content, media, or encryption keys.
-- **Progressive quality** — compression aggressiveness is configurable. Users on older hardware can trade some quality for speed; users on newer NPUs get higher fidelity at the same speed.
+- **On-device ML media compression** — images and audio are encoded by a neural network on the sender's NPU before transmission, decoded by the same model on the recipient's NPU after receipt. The network only ever carries the compressed latent representation — a fraction of the original file size.
+- **End-to-end encryption** — built on the Matrix protocol, using the Olm/Megolm cryptographic ratchet (Double Ratchet algorithm). The server routes encrypted payloads and never has access to plaintext.
+- **Zero knowledge server** — the homeserver sees only encrypted, already-compressed blobs. It has no role in compression or decryption.
+- **Open model weights** — both sender and receiver must run identical encoder/decoder pairs to communicate. Weights ship with the app and are fully open. Model versions are pinned and matched between clients automatically.
+- **Progressive quality** — compression aggressiveness is tunable. Newer NPUs get higher fidelity at the same latency; older hardware trades some quality for acceptable speed.
 
 ---
 
@@ -38,81 +50,69 @@ This is not an LLM wrapper. There is no cloud AI reading your messages. The inte
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│                   CLIENT (Mobile)                   │
+│                 SENDER (Mobile)                     │
 │                                                     │
-│  ┌─────────────┐     ┌──────────────────────────┐  │
-│  │  UI Layer   │────▶│   Matrix SDK (E2EE)      │  │
-│  └─────────────┘     └──────────┬───────────────┘  │
-│                                 │                   │
-│                    ┌────────────▼─────────────┐     │
-│                    │  ML Compression Engine   │     │
-│                    │  (runs on NPU/Neural     │     │
-│                    │   Engine, on-device)     │     │
-│                    │                          │     │
-│                    │  • Image Encoder/Decoder │     │
-│                    │  • Audio Encoder/Decoder │     │
-│                    │  • Quantized for edge    │     │
-│                    └────────────┬─────────────┘     │
-└─────────────────────────────────┼───────────────────┘
-                                  │ Encrypted +
-                                  │ Compressed payload
-                                  ▼
+│  Raw Image / Audio                                  │
+│         │                                           │
+│         ▼                                           │
+│  ┌─────────────────────────────┐                   │
+│  │   ML Encoder (on NPU)       │                   │
+│  │   Quantized neural network  │                   │
+│  │   → compact latent vector   │                   │
+│  └──────────────┬──────────────┘                   │
+│                 │  compressed latent                │
+│                 ▼                                   │
+│  ┌─────────────────────────────┐                   │
+│  │   E2EE Layer (Olm/Megolm)  │                   │
+│  │   encrypts compressed blob  │                   │
+│  └──────────────┬──────────────┘                   │
+└─────────────────┼───────────────────────────────────┘
+                  │  encrypted + compressed payload
+                  ▼
 ┌─────────────────────────────────────────────────────┐
-│                  SERVER (Matrix)                    │
+│              MATRIX HOMESERVER                      │
 │                                                     │
-│  • Routes encrypted payloads between clients        │
-│  • Zero knowledge — never sees plaintext            │
-│  • Stores encrypted message history                 │
-│  • No access to ML model inference                  │
+│  Routes encrypted payloads — zero knowledge         │
+│  No access to plaintext, no access to media         │
+│  Stores encrypted history only                      │
+└─────────────────┬───────────────────────────────────┘
+                  │  encrypted + compressed payload
+                  ▼
+┌─────────────────────────────────────────────────────┐
+│                RECIPIENT (Mobile)                   │
 │                                                     │
-│  ┌──────────────┐    ┌──────────────────────────┐  │
-│  │  Matrix      │    │  Push Notification       │  │
-│  │  Homeserver  │    │  Gateway                 │  │
-│  └──────────────┘    └──────────────────────────┘  │
+│  ┌─────────────────────────────┐                   │
+│  │   E2EE Layer (Olm/Megolm)  │                   │
+│  │   decrypts blob             │                   │
+│  └──────────────┬──────────────┘                   │
+│                 │  compressed latent                │
+│                 ▼                                   │
+│  ┌─────────────────────────────┐                   │
+│  │   ML Decoder (on NPU)       │                   │
+│  │   Same model version as     │                   │
+│  │   sender → reconstructed    │                   │
+│  │   image / audio             │                   │
+│  └─────────────────────────────┘                   │
 └─────────────────────────────────────────────────────┘
 ```
-
-### ML Compression Pipeline
-
-```
-SEND                                    RECEIVE
-─────                                   ───────
-Raw Image/Audio                         Compressed Latent
-      │                                       │
-      ▼                                       ▼
- Neural Encoder                        Neural Decoder
- (NPU/Neural Engine)                   (NPU/Neural Engine)
-      │                                       │
-      ▼                                       ▼
-Compressed Latent                      Reconstructed Media
-      │
-      ▼
-  E2EE Layer (Olm/Megolm)
-      │
-      ▼
- Matrix Homeserver
-```
-
-The encoder compresses media into a compact latent representation. This latent — not the original file — is what gets encrypted and transmitted. The recipient's decoder reconstructs the media from the latent locally, on their device.
 
 ---
 
 ## ML Models
 
-Neural encoder/decoder pairs are trained for two modalities:
+Neural encoder/decoder pairs are trained per modality and quantized for edge deployment:
 
-| Modality | Architecture                               | Target hardware     |
-| -------- | ------------------------------------------ | ------------------- |
-| Image    | Convolutional autoencoder (quantized)      | NPU / Neural Engine |
-| Audio    | 1D convolutional / lightweight codec-style | NPU / Neural Engine |
+| Modality | Architecture | Target hardware |
+|----------|-------------|-----------------|
+| Image | Convolutional autoencoder (quantized) | NPU / Neural Engine / NNAPI |
+| Audio | 1D convolutional codec-style autoencoder | NPU / Neural Engine / NNAPI |
 
-Models are compressed using quantization-aware training informed by Google's turbo quant approach, targeting:
+Optimized for edge deployment via quantization-aware training:
+- INT8 weights targeting Android NNAPI and Apple Core ML runtimes
+- Sub-100ms encode/decode latency target on flagship NPUs
+- Graceful quality degradation on mid-range hardware
 
-- INT8 / INT4 weights for edge deployment
-- Sub-100ms encode/decode latency on flagship NPUs
-- Acceptable quality degradation on mid-range hardware
-
-Model weights are **not** open source (proprietary, not included in this repository).
+**Model weights are fully open source** — both sender and receiver must run identical model versions to encode/decode correctly. Weights are versioned, pinned per app release, and matched between clients automatically during session setup.
 
 ---
 
@@ -120,25 +120,26 @@ Model weights are **not** open source (proprietary, not included in this reposit
 
 Synapse uses the **Matrix protocol** with **Olm/Megolm end-to-end encryption**:
 
-- Each session uses ephemeral keys — past messages stay secure even if current keys are compromised (forward secrecy)
-- The server never holds encryption keys
-- Key verification via emoji/SAS comparison (same as Element)
+- Ephemeral session keys — forward secrecy guaranteed
+- Server never holds encryption keys
+- Key verification via emoji/SAS comparison
+- Encryption wraps the already-compressed latent — the two layers are fully independent
 
 ---
 
-## What Is and Isn't Open Source
+## Open Source
 
-| Component                               | Status                       |
-| --------------------------------------- | ---------------------------- |
-| Android client                          | Open (this repo)             |
-| iOS client                              | Open (this repo)             |
-| Matrix homeserver config                | Open (sanitized)             |
-| ML compression pipeline (training code) | Open                         |
-| ML model weights                        | **Closed**                   |
-| Server secrets / credentials            | **Closed** (never committed) |
-| Production database                     | **Closed**                   |
+Synapse is fully open source under AGPLv3.
 
-This follows the same philosophy as Signal — open protocol and client, protected infrastructure.
+| Component | Status |
+|-----------|--------|
+| Android client | Open |
+| iOS client | Open |
+| ML compression pipeline (training + inference) | Open |
+| ML model weights | Open (versioned, ships with app) |
+| Matrix homeserver config | Open (sanitized) |
+| Server secrets / credentials | Never committed |
+| Production database | Private infrastructure |
 
 ---
 
@@ -148,7 +149,8 @@ This follows the same philosophy as Signal — open protocol and client, protect
 - [ ] On-device image compression (encoder/decoder, INT8 quantized)
 - [ ] On-device audio message compression
 - [ ] NPU acceleration (Android NNAPI, Apple Core ML)
-- [ ] Compression quality settings (adaptive to hardware tier)
+- [ ] Adaptive compression quality (hardware tier detection)
+- [ ] Model version negotiation between clients
 - [ ] Video message compression
 - [ ] Public beta (TestFlight / Google Play internal testing)
 
@@ -157,5 +159,3 @@ This follows the same philosophy as Signal — open protocol and client, protect
 ## License
 
 AGPLv3 — see [LICENSE](./LICENSE).
-
-Model weights are proprietary and not covered by this license.
